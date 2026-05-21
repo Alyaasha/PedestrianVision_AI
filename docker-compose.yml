@@ -1,0 +1,244 @@
+version: "3.9"
+
+# =============================================================
+# PedestrianVision AI — 11 сервисов
+# Запуск:    docker compose up --build -d
+# Веб-панель: http://localhost
+# API docs:   http://localhost/api/docs
+# InfluxDB:   http://localhost:8086
+# MinIO:      http://localhost:9001
+#
+# ── Проверка наличия ключевых сервисов ──────────────────────
+# ✅ app       → сервис "api"   (FastAPI, порт 8000 внутри сети)
+# ✅ postgres  → сервис "postgres" (pgvector/pgvector:pg16, порт 5432)
+#               DATABASE_URL=postgresql+asyncpg://vkr:vkr@postgres:5432/vkr_db
+#               healthcheck: pg_isready -U vkr -d vkr_db
+# ✅ kafka     → сервис "kafka" (confluentinc/cp-kafka:7.5.0, KRaft mode)
+#               KAFKA_BOOTSTRAP=kafka:9092
+#               Топики создаются автоматически (auto.create.topics=true)
+# ✅ minio     → сервис "minio" (minio/minio:latest)
+#               S3-совместимое хранилище клипов инцидентов
+#               Console: http://localhost:9001 (admin/minioadmin)
+#
+# Дополнительные сервисы:
+#   nginx      — reverse-proxy, единая точка входа (порт 80)
+#   redis      — кэш и pub/sub (порт 6379)
+#   detector   — YOLO11-m + EfficientNet-Lite-B2 (читает из kafka)
+#   tracker    — BoT-SORT с компенсацией движения камеры
+#   predictor  — Social-Graph Transformer (TTC-предсказание)
+#   anomaly    — Rule Engine + MobileNetV3-NAS
+#   influxdb   — time-series метрики скоростей (порт 8086)
+# =============================================================
+
+networks:
+  vkr_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  influx_data:
+  kafka_data:
+
+services:
+
+  # ── 1. Nginx — единая точка входа ──────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: vkr_nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 2. FastAPI — веб-панель и REST API ─────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vkr_api
+    expose:
+      - "8000"
+    volumes:
+      - ./backend:/app
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://vkr:vkr@postgres:5432/vkr_db
+      - REDIS_URL=redis://redis:6379/0
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=vkr-influx-token
+      - MINIO_URL=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 3. Detector — YOLO11-m + EfficientNet-Lite-B2 ──────────
+  detector:
+    build:
+      context: ./detector
+      dockerfile: Dockerfile
+    container_name: vkr_detector
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - REDIS_URL=redis://redis:6379/0
+      - YOLO_WEIGHTS=/models/yolo11m.pt
+      - EFFICIENTNET_WEIGHTS=/models/efficientnet_lite_b2.pt
+      - CONFIDENCE=0.35
+    volumes:
+      - ./models:/models:ro
+    depends_on: [kafka, redis]
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 4. Tracker — BoT-SORT с компенсацией движения камеры ───
+  tracker:
+    build:
+      context: ./tracker
+      dockerfile: Dockerfile
+    container_name: vkr_tracker
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - REDIS_URL=redis://redis:6379/0
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=vkr-influx-token
+    depends_on: [kafka, redis, influxdb]
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 5. Predictor — Social-Graph Transformer + CVAE ─────────
+  predictor:
+    build:
+      context: ./predictor
+      dockerfile: Dockerfile
+    container_name: vkr_predictor
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - REDIS_URL=redis://redis:6379/0
+      - TTC_THRESHOLD_SEC=2.0
+      - CONFORMAL_ALPHA=0.1
+    depends_on: [kafka, redis]
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 6. Anomaly — Rule Engine + MobileNetV3-NAS ─────────────
+  anomaly:
+    build:
+      context: ./anomaly
+      dockerfile: Dockerfile
+    container_name: vkr_anomaly
+    environment:
+      - KAFKA_BOOTSTRAP=kafka:9092
+      - DATABASE_URL=postgresql+asyncpg://vkr:vkr@postgres:5432/vkr_db
+      - MINIO_URL=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+    depends_on: [kafka, postgres, minio]
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 7. Kafka (KRaft mode — без Zookeeper) ──────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: vkr_kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      CLUSTER_ID: "Mv9TGQ5VTd2b3V4bQZMObQ"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 8. PostgreSQL + pgvector ────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: vkr_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB:       vkr_db
+      POSTGRES_USER:     vkr
+      POSTGRES_PASSWORD: vkr
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vkr -d vkr_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 9. Redis ────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: vkr_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 10. MinIO — хранилище клипов инцидентов ─────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: vkr_minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER:     minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks: [vkr_net]
+    restart: unless-stopped
+
+  # ── 11. InfluxDB — time-series метрики скоростей ────────────
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: vkr_influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE:        setup
+      DOCKER_INFLUXDB_INIT_USERNAME:    admin
+      DOCKER_INFLUXDB_INIT_PASSWORD:    adminadmin
+      DOCKER_INFLUXDB_INIT_ORG:         vkr
+      DOCKER_INFLUXDB_INIT_BUCKET:      metrics
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: vkr-influx-token
+    volumes:
+      - influx_data:/var/lib/influxdb2
+    networks: [vkr_net]
+    restart: unless-stopped

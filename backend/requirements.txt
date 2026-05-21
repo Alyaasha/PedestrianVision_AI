@@ -1,0 +1,17 @@
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+ultralytics==8.0.220
+opencv-python-headless==4.8.1.78
+python-multipart==0.0.6
+numpy==1.26.2
+lapx>=0.5.5
+scipy==1.11.4
+# DB / cache (graceful fallback to mock if unavailable)
+asyncpg==0.29.0
+sqlalchemy[asyncio]==2.0.23
+redis[hiredis]==5.0.1
+# WebSocket / async
+websockets==12.0
+# Data validation
+pydantic==2.5.2
+python-dotenv==1.0.0

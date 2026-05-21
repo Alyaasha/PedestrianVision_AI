@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PedestrianVision AI — Исследовательская страница</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['"Inter"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            gold:  '#C5A059',
+            cream: '#F9F8F4',
+            ink:   '#1a1a1a',
+          },
+          animation: {
+            'fade-up':   'fadeUp 0.7s ease forwards',
+            'fade-in':   'fadeIn 0.5s ease forwards',
+            'bar-grow':  'barGrow 0.9s cubic-bezier(.22,1,.36,1) forwards',
+            'pulse-dot': 'pulseDot 2s ease-in-out infinite',
+            'flow':      'flow 2s linear infinite',
+          },
+          keyframes: {
+            fadeUp:   { from:{ opacity:0, transform:'translateY(28px)' }, to:{ opacity:1, transform:'none' } },
+            fadeIn:   { from:{ opacity:0 }, to:{ opacity:1 } },
+            barGrow:  { from:{ height:'0%' }, to:{ height:'var(--bar-h)' } },
+            pulseDot: { '0%,100%':{ opacity:.4, transform:'scale(1)' }, '50%':{ opacity:1, transform:'scale(1.25)' } },
+            flow:     { from:{ strokeDashoffset:100 }, to:{ strokeDashoffset:0 } },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+    body { background: #F9F8F4; color: #1a1a1a; font-family: 'Inter', sans-serif; }
+    .font-serif { font-family: 'Playfair Display', Georgia, serif; }
+
+    /* ── Hero canvas ── */
+    #hero-canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; opacity:.45; }
+
+    /* ── Pipeline diagram ── */
+    .pipe-step {
+      display:flex; flex-direction:column; align-items:center; gap:6px;
+      opacity:0; transform:translateY(16px);
+      transition: opacity .5s ease, transform .5s ease;
+    }
+    .pipe-step.visible { opacity:1; transform:none; }
+    .pipe-icon {
+      width:60px; height:60px; border-radius:12px; border:2px solid #e7e3db;
+      background:#fff; display:flex; align-items:center; justify-content:center;
+      font-size:1.5rem; box-shadow:0 2px 12px rgba(0,0,0,.06);
+      transition: border-color .3s, box-shadow .3s;
+    }
+    .pipe-step.active .pipe-icon {
+      border-color:#C5A059; box-shadow:0 0 0 4px rgba(197,160,89,.18), 0 2px 16px rgba(197,160,89,.2);
+    }
+    .pipe-arrow { color:#c5b89a; font-size:1.1rem; margin:0 2px; padding-top:20px; }
+
+    /* ── Metric bars ── */
+    .m-bar-wrap { display:flex; flex-direction:column; align-items:center; flex:1; min-width:70px; }
+    .m-bar-track { width:100%; flex:1; display:flex; align-items:flex-end; justify-content:center; position:relative; margin-bottom:8px; }
+    .m-bar {
+      width:70%; border-radius:6px 6px 0 0;
+      height:var(--bar-h, 0%);
+      transition: height .9s cubic-bezier(.22,1,.36,1);
+    }
+    .m-bar-val { position:absolute; top:-28px; left:50%; transform:translateX(-50%);
+      font-size:.72rem; font-weight:700; font-family:'Inter',monospace; white-space:nowrap; }
+
+    /* ── Card hover ── */
+    .scene-card { transition: transform .2s, box-shadow .2s; }
+    .scene-card:hover { transform: translateY(-4px); box-shadow:0 8px 32px rgba(0,0,0,.1); }
+
+    /* ── Reveal on scroll ── */
+    .reveal { opacity:0; transform:translateY(32px); transition: opacity .7s ease, transform .7s ease; }
+    .reveal.visible { opacity:1; transform:none; }
+
+    /* ── Print ── */
+    @media print { nav, footer, button, canvas { display:none !important; } }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════ NAV ══════════════════════════ -->
+<nav id="navbar" class="fixed top-0 left-0 right-0 z-50 transition-all duration-300 py-5">
+  <div class="container mx-auto px-6 flex justify-between items-center">
+    <a href="/" class="flex items-center gap-3 group">
+      <div class="w-8 h-8 rounded-full bg-gold flex items-center justify-center shadow-sm" style="font-family:'Playfair Display',serif;color:#fff;font-size:1rem;font-weight:700;padding-bottom:2px">P</div>
+      <span id="nav-title" class="font-serif font-bold text-base tracking-wide transition-opacity opacity-0 md:opacity-100 text-ink">
+        PedestrianVision <span class="font-normal text-stone-500">AI</span>
+      </span>
+    </a>
+    <div class="hidden md:flex items-center gap-7 text-sm font-medium tracking-wide text-stone-600">
+      <a href="#intro"    class="hover:text-gold transition-colors uppercase text-xs tracking-widest">Введение</a>
+      <a href="#pipeline" class="hover:text-gold transition-colors uppercase text-xs tracking-widest">Система</a>
+      <a href="#results"  class="hover:text-gold transition-colors uppercase text-xs tracking-widest">Результаты</a>
+      <a href="#dataset"  class="hover:text-gold transition-colors uppercase text-xs tracking-widest">Датасет</a>
+      <a href="/"         class="px-5 py-2 bg-ink text-white rounded-full hover:bg-stone-700 transition-colors shadow-sm text-xs tracking-widest uppercase">↗ Панель</a>
+    </div>
+    <button id="mob-toggle" class="md:hidden p-2 text-ink" aria-label="меню">
+      <svg id="ico-menu" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      <svg id="ico-close" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" class="hidden"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+</nav>
+
+<!-- Mobile menu -->
+<div id="mob-menu" class="fixed inset-0 z-40 bg-cream flex-col items-center justify-center gap-8 text-2xl font-serif hidden">
+  <a href="#intro"    class="hover:text-gold transition-colors" onclick="closeMob()">Введение</a>
+  <a href="#pipeline" class="hover:text-gold transition-colors" onclick="closeMob()">Система</a>
+  <a href="#results"  class="hover:text-gold transition-colors" onclick="closeMob()">Результаты</a>
+  <a href="#dataset"  class="hover:text-gold transition-colors" onclick="closeMob()">Датасет</a>
+  <a href="/" class="px-7 py-3 bg-ink text-white rounded-full shadow-lg text-base uppercase tracking-widest">↗ Панель оператора</a>
+</div>
+
+<!-- ══════════════════════════ HERO ══════════════════════════ -->
+<header class="relative h-screen flex items-center justify-center overflow-hidden">
+  <canvas id="hero-canvas"></canvas>
+
+  <!-- Radial gradient overlay -->
+  <div class="absolute inset-0 z-0 pointer-events-none" style="background:radial-gradient(circle at center, rgba(249,248,244,.93) 0%, rgba(249,248,244,.65) 50%, rgba(249,248,244,.25) 100%)"></div>
+
+  <div class="relative z-10 container mx-auto px-6 text-center">
+    <div class="inline-block mb-5 px-4 py-1.5 border border-gold text-gold text-xs tracking-[.2em] uppercase font-bold rounded-full backdrop-blur-sm bg-white/40">
+      ВКР &nbsp;•&nbsp; МТУСИ &nbsp;•&nbsp; 2026
+    </div>
+    <h1 class="font-serif text-5xl md:text-7xl lg:text-8xl font-medium leading-tight mb-6 text-ink drop-shadow-sm">
+      PedestrianVision<br>
+      <span class="italic font-normal text-stone-500 text-3xl md:text-5xl block mt-4">AI-мониторинг пешеходных зон</span>
+    </h1>
+    <p class="max-w-2xl mx-auto text-lg md:text-xl text-stone-600 font-light leading-relaxed mb-12">
+      Интеллектуальная система детекции, трекинга и предсказания столкновений на основе YOLOv8m, ByteTrack и Stanford Drone Dataset.
+    </p>
+    <div class="flex justify-center gap-4 flex-wrap">
+      <a href="#intro" class="group flex flex-col items-center gap-2 text-sm font-medium text-stone-500 hover:text-ink transition-colors">
+        <span class="uppercase tracking-widest text-xs">Подробнее</span>
+        <span class="p-2 border border-stone-300 rounded-full group-hover:border-ink transition-colors bg-white/60">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ══════════════════════════ INTRO ══════════════════════════ -->
+<section id="intro" class="py-24 bg-white">
+  <div class="container mx-auto px-6 md:px-12 grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
+    <div class="md:col-span-4 reveal">
+      <div class="text-xs font-bold tracking-widest text-stone-500 uppercase mb-3">Введение</div>
+      <h2 class="font-serif text-4xl mb-5 leading-tight text-ink">Проблема безопасности</h2>
+      <div class="w-16 h-1 bg-gold mb-6"></div>
+      <div class="flex items-start gap-3 p-4 bg-stone-50 rounded-xl border border-stone-200 border-l-4 border-l-gold">
+        <span class="text-2xl">⚠️</span>
+        <p class="text-sm text-stone-600 leading-relaxed">До <strong class="text-ink">34%</strong> городских инцидентов с участием пешеходов происходят в зонах пересечения с курьерами и роботами-доставщиками.</p>
+      </div>
+    </div>
+    <div class="md:col-span-8 text-lg text-stone-600 leading-relaxed space-y-6 reveal" style="transition-delay:.15s">
+      <p>
+        <span class="text-5xl float-left mr-3 mt-[-8px] font-serif text-gold leading-none">С</span>овременные пешеходные зоны становятся ареной столкновения трёх типов участников движения: пешеходов, курьеров на средствах индивидуальной мобильности (СИМ) и автономных роботов-доставщиков. Неконтролируемое взаимодействие этих участников создаёт риски травматизма.
+      </p>
+      <p>
+        Традиционные системы видеонаблюдения фиксируют факт инцидента <em>постфактум</em>. <strong class="text-ink">PedestrianVision AI</strong> решает задачу иначе: система детектирует объекты, строит их траектории и <strong>предсказывает столкновение</strong> за секунды до его наступления — позволяя предпринять превентивные меры.
+      </p>
+      <p>
+        Прототип реализован на основе открытого академического датасета <strong class="text-ink">Stanford Drone Dataset</strong>, содержащего реальные аэросъёмки кампуса Стэнфордского университета: 8 сцен, 60 видео, более 19 000 размеченных треков.
+      </p>
+    </div>
+  </div>
+
+  <!-- KPI strip -->
+  <div class="container mx-auto px-6 md:px-12 mt-16 grid grid-cols-2 md:grid-cols-4 gap-6 reveal" style="transition-delay:.25s">
+    <div class="p-6 bg-stone-50 rounded-xl border border-stone-200 text-center">
+      <div class="font-serif text-4xl font-semibold text-ink mb-1">86.4%</div>
+      <div class="text-xs uppercase tracking-widest text-stone-500 font-bold">mAP@0.5</div>
+      <div class="text-xs text-stone-400 mt-1">детектор YOLOv8m</div>
+    </div>
+    <div class="p-6 bg-stone-50 rounded-xl border border-stone-200 text-center">
+      <div class="font-serif text-4xl font-semibold text-ink mb-1">77.3%</div>
+      <div class="text-xs uppercase tracking-widest text-stone-500 font-bold">MOTA</div>
+      <div class="text-xs text-stone-400 mt-1">трекер ByteTrack</div>
+    </div>
+    <div class="p-6 bg-stone-50 rounded-xl border border-stone-200 text-center">
+      <div class="font-serif text-4xl font-semibold text-ink mb-1">8.3 мс</div>
+      <div class="text-xs uppercase tracking-widest text-stone-500 font-bold">Inference</div>
+      <div class="text-xs text-stone-400 mt-1">на кадр (GPU)</div>
+    </div>
+    <div class="p-6 bg-stone-50 rounded-xl border border-stone-200 text-center">
+      <div class="font-serif text-4xl font-semibold text-ink mb-1">19k+</div>
+      <div class="text-xs uppercase tracking-widest text-stone-500 font-bold">Треков SDD</div>
+      <div class="text-xs text-stone-400 mt-1">в обучающей выборке</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ PIPELINE ══════════════════════════ -->
+<section id="pipeline" class="py-24 bg-white border-t border-stone-100">
+  <div class="container mx-auto px-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+      <div class="reveal">
+        <div class="inline-flex items-center gap-2 px-3 py-1 bg-stone-100 text-stone-600 text-xs font-bold tracking-widest uppercase rounded-full mb-6 border border-stone-200">
+          🔬 Архитектура системы
+        </div>
+        <h2 class="font-serif text-4xl md:text-5xl mb-6 text-ink">Конвейер обработки</h2>
+        <p class="text-lg text-stone-600 mb-5 leading-relaxed">
+          Видеопоток с IP-камеры проходит через пять последовательных модулей. Ночной режим автоматически активирует <strong>CLAHE</strong>-улучшение яркости, восстанавливая до 67% потерь mAP при слабом освещении.
+        </p>
+        <p class="text-lg text-stone-600 leading-relaxed">
+          Детектор <strong>YOLOv8m</strong> классифицирует объекты на три категории, трекер <strong>ByteTrack</strong> строит траектории, а TTC-предиктор вычисляет время до столкновения как скалярное произведение векторов относительной скорости и положения.
+        </p>
+        <div class="mt-8 font-mono text-xs text-stone-500 bg-stone-50 rounded-xl p-4 border border-stone-200 leading-relaxed">
+          <span class="text-gold font-semibold">TTC</span> = dist(A,B) / ‖v<sub>A</sub>−v<sub>B</sub>‖ · cos θ<br>
+          <span class="text-stone-400 text-[10px]">порог алерта: TTC &lt; 1.2 с  |  dist &lt; 4 м</span>
+        </div>
+      </div>
+
+      <!-- Interactive Pipeline Diagram -->
+      <div class="reveal" style="transition-delay:.15s">
+        <div id="pipeline-diagram" class="p-8 bg-stone-50 rounded-2xl border border-stone-200 shadow-sm">
+          <p class="text-xs font-bold uppercase tracking-widest text-stone-500 mb-6 text-center">Интерактивно — нажмите на шаг</p>
+          <div class="flex items-start justify-between flex-wrap gap-y-4" id="pipe-steps">
+            <!-- filled by JS -->
+          </div>
+          <div id="pipe-desc" class="mt-6 min-h-[56px] p-4 bg-white rounded-xl border border-stone-200 text-sm text-stone-600 leading-relaxed transition-all duration-300"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ DARK SECTION ══════════════════════════ -->
+<section class="py-24 bg-stone-900 text-stone-100 overflow-hidden relative">
+  <div class="absolute inset-0 pointer-events-none opacity-10">
+    <div class="w-96 h-96 rounded-full bg-stone-600 blur-[120px] absolute -top-24 -left-24"></div>
+    <div class="w-96 h-96 rounded-full blur-[120px] absolute -bottom-24 -right-24" style="background:#C5A059"></div>
+  </div>
+  <div class="container mx-auto px-6 relative z-10">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+      <!-- Architecture SVG -->
+      <div class="order-2 lg:order-1 reveal">
+        <div class="p-6 bg-stone-800/60 rounded-2xl border border-stone-700">
+          <p class="text-xs font-bold uppercase tracking-widest text-stone-500 mb-5 text-center">Нейросетевой стек</p>
+          <div id="arch-anim" class="flex flex-col gap-3">
+            <!-- JS fills this -->
+          </div>
+          <div class="mt-5 flex justify-center gap-2" id="arch-dots"></div>
+        </div>
+      </div>
+      <div class="order-1 lg:order-2 reveal" style="transition-delay:.15s">
+        <div class="inline-flex items-center gap-2 px-3 py-1 bg-stone-800 text-gold text-xs font-bold tracking-widest uppercase rounded-full mb-6 border border-stone-700">
+          Модели
+        </div>
+        <h2 class="font-serif text-4xl md:text-5xl mb-6 text-white">Нейросетевой<br>детектор и трекер</h2>
+        <p class="text-lg text-stone-400 mb-5 leading-relaxed">
+          Стандартные детекторы деградируют в ночных условиях, теряя до 10% mAP. PedestrianVision AI применяет адаптивную гистограммную эквализацию (<strong class="text-stone-200">CLAHE</strong>) в пространстве LAB и шумоподавление <code class="text-gold text-sm">fastNlMeansDenoisingColored</code> перед инференсом.
+        </p>
+        <p class="text-lg text-stone-400 leading-relaxed">
+          Трекер <strong class="text-stone-200">ByteTrack</strong> использует двухуровневую ассоциацию: сначала детекции с высокой уверенностью (IoU ≥ 0.6), затем — с низкой. Это сохраняет идентификаторы при коротких окклюзиях и даёт IDF1 = 80.1% на SDD.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ RESULTS ══════════════════════════ -->
+<section id="results" class="py-24 bg-cream">
+  <div class="container mx-auto px-6">
+    <div class="max-w-3xl mx-auto text-center mb-12 reveal">
+      <h2 class="font-serif text-4xl md:text-5xl mb-5 text-ink">Сравнение алгоритмов трекинга</h2>
+      <p class="text-lg text-stone-600 leading-relaxed">
+        ByteTrack протестирован против SORT, DeepSORT и BoT-SORT на Stanford Drone Dataset. Он обеспечивает лучший баланс точности и скорости и выбран в качестве основного трекера проекта.
+      </p>
+    </div>
+
+    <div class="max-w-4xl mx-auto reveal" style="transition-delay:.1s">
+      <div class="flex flex-col md:flex-row gap-8 items-start p-8 bg-stone-900 text-stone-100 rounded-2xl border border-stone-800 shadow-xl">
+        <!-- Left panel -->
+        <div class="flex-1 min-w-[200px]">
+          <h3 class="font-serif text-xl mb-2" style="color:#C5A059">Метрика трекинга</h3>
+          <p class="text-stone-400 text-sm mb-5 leading-relaxed">Выберите метрику. Чем выше, тем лучше для MOTA и IDF1. Для ID-Switch — ниже лучше.</p>
+          <div class="flex flex-col gap-2" id="metric-btns">
+            <button onclick="setMetric('MOTA')"  class="metric-btn active px-4 py-2 rounded-lg text-sm font-semibold text-left transition-all duration-200 border border-stone-700 text-stone-300 hover:border-stone-500">MOTA ↑</button>
+            <button onclick="setMetric('IDF1')"  class="metric-btn px-4 py-2 rounded-lg text-sm font-semibold text-left transition-all duration-200 border border-stone-700 text-stone-300 hover:border-stone-500">IDF1 ↑</button>
+            <button onclick="setMetric('IDSw')"  class="metric-btn px-4 py-2 rounded-lg text-sm font-semibold text-left transition-all duration-200 border border-stone-700 text-stone-300 hover:border-stone-500">ID-Switch ↓</button>
+          </div>
+          <div class="mt-5 font-mono text-xs text-stone-600 flex items-center gap-2">
+            <svg width="12" height="12" fill="none" stroke="#C5A059" stroke-width="2" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span id="metric-hint">Stanford Drone Dataset • val-split</span>
+          </div>
+        </div>
+        <!-- Chart -->
+        <div class="relative flex gap-4 justify-around items-end h-56 bg-stone-800/50 rounded-xl border border-stone-700/50 p-6 flex-1 min-w-[240px]" id="metric-chart">
+          <!-- JS fills this -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Night degradation callout -->
+    <div class="max-w-4xl mx-auto mt-10 reveal" style="transition-delay:.2s">
+      <div class="p-6 bg-white rounded-2xl border border-stone-200 border-l-4 border-l-gold grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="text-center p-4 bg-stone-50 rounded-xl">
+          <div class="font-serif text-3xl font-semibold text-ink">86.4%</div>
+          <div class="text-xs text-stone-500 uppercase tracking-widest mt-1">mAP@0.5 днём</div>
+        </div>
+        <div class="text-center p-4 bg-stone-50 rounded-xl">
+          <div class="font-serif text-3xl font-semibold text-stone-500">80.1%</div>
+          <div class="text-xs text-stone-500 uppercase tracking-widest mt-1">mAP@0.5 ночью</div>
+          <div class="text-xs text-red-400 mt-1">−7.3% деградация</div>
+        </div>
+        <div class="text-center p-4 rounded-xl border border-gold/30 bg-gold/5">
+          <div class="font-serif text-3xl font-semibold" style="color:#C5A059">84.7%</div>
+          <div class="text-xs uppercase tracking-widest mt-1" style="color:#C5A059">ночь + CLAHE</div>
+          <div class="text-xs text-green-600 mt-1">+4.6% восстановление</div>
+        </div>
+      </div>
+      <p class="text-center text-sm text-stone-500 mt-3 italic font-serif">CLAHE-обработка компенсирует 67% ночной деградации mAP</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ DATASET ══════════════════════════ -->
+<section id="dataset" class="py-24 bg-white border-t border-stone-200">
+  <div class="container mx-auto px-6 grid grid-cols-1 md:grid-cols-12 gap-12">
+    <div class="md:col-span-5 reveal">
+      <div class="aspect-square bg-stone-50 rounded-2xl overflow-hidden relative border border-stone-200 shadow-inner flex items-center justify-center">
+        <canvas id="sdd-canvas" class="w-full h-full"></canvas>
+        <div class="absolute bottom-3 left-0 right-0 text-center text-xs text-stone-400 font-serif italic">Симуляция аннотаций Stanford Drone Dataset</div>
+      </div>
+    </div>
+    <div class="md:col-span-7 flex flex-col justify-center reveal" style="transition-delay:.15s">
+      <div class="text-xs font-bold tracking-widest text-stone-500 uppercase mb-3">Датасет</div>
+      <h2 class="font-serif text-4xl mb-5 text-ink">Stanford Drone Dataset</h2>
+      <p class="text-lg text-stone-600 mb-5 leading-relaxed">
+        SDD — академический датасет аэросъёмки кампуса Стэнфордского университета. Беспилотники фиксировали движение пешеходов, велосипедистов, скейтеров, тележек и автомобилей. Все объекты размечены bounding box'ами с идентификаторами треков.
+      </p>
+      <div class="grid grid-cols-2 gap-4 mb-6">
+        <div class="p-4 bg-stone-50 rounded-xl border border-stone-200">
+          <div class="font-serif text-2xl font-semibold text-ink">8 сцен</div>
+          <div class="text-xs text-stone-500 mt-1">bookstore, coupa, deathCircle, gates, hyang, little, nexus, quad</div>
+        </div>
+        <div class="p-4 bg-stone-50 rounded-xl border border-stone-200">
+          <div class="font-serif text-2xl font-semibold text-ink">60 видео</div>
+          <div class="text-xs text-stone-500 mt-1">~1.1 GB, 30 FPS, аннотации покадрово</div>
+        </div>
+        <div class="p-4 bg-stone-50 rounded-xl border border-stone-200">
+          <div class="font-serif text-2xl font-semibold text-ink">19k+ треков</div>
+          <div class="text-xs text-stone-500 mt-1">Pedestrian, Biker, Skater, Cart, Car, Bus</div>
+        </div>
+        <div class="p-4 bg-stone-50 rounded-xl border border-stone-200">
+          <div class="font-serif text-2xl font-semibold text-ink">260k кадров</div>
+          <div class="text-xs text-stone-500 mt-1">размечены в формате ВКР-таксономии</div>
+        </div>
+      </div>
+      <div class="p-5 bg-cream border border-stone-200 rounded-xl border-l-4 border-l-gold">
+        <p class="font-serif italic text-lg text-ink mb-2">
+          «Маппинг классов SDD → ВКР: Pedestrian → пешеход, Biker/Skater → курьер (СИМ), Cart → робот, Car/Bus → транспорт.»
+        </p>
+        <span class="text-xs font-bold text-stone-500 tracking-wider uppercase">— Таксономия проекта PedestrianVision AI</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scene grid -->
+  <div class="container mx-auto px-6 mt-16 reveal" style="transition-delay:.2s">
+    <h3 class="font-serif text-2xl text-center mb-8 text-ink">Сцены датасета</h3>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="scene-grid">
+      <!-- JS fills this -->
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ IMPACT ══════════════════════════ -->
+<section class="py-24 bg-stone-50 border-t border-stone-200">
+  <div class="container mx-auto px-6 max-w-5xl">
+    <div class="text-center mb-12 reveal">
+      <div class="text-xs font-bold tracking-widest text-stone-500 uppercase mb-3">Применение</div>
+      <h2 class="font-serif text-4xl md:text-5xl text-ink mb-5">Где работает система</h2>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 reveal" style="transition-delay:.1s">
+      <div class="p-7 bg-white rounded-2xl border border-stone-200 shadow-sm hover:shadow-md transition-shadow">
+        <div class="text-3xl mb-4">🎓</div>
+        <h3 class="font-serif text-xl mb-2 text-ink">Умный кампус</h3>
+        <p class="text-stone-600 text-sm leading-relaxed">Мониторинг пешеходных дорожек, взаимодействия студентов с роботами-доставщиками и СИМ. Первичная задача прототипа.</p>
+      </div>
+      <div class="p-7 bg-white rounded-2xl border border-stone-200 shadow-sm hover:shadow-md transition-shadow">
+        <div class="text-3xl mb-4">🏙️</div>
+        <h3 class="font-serif text-xl mb-2 text-ink">Городская зона</h3>
+        <p class="text-stone-600 text-sm leading-relaxed">Пешеходные улицы, парки, площади: автоматический мониторинг плотности потоков и предотвращение инцидентов.</p>
+      </div>
+      <div class="p-7 bg-white rounded-2xl border border-stone-200 shadow-sm hover:shadow-md transition-shadow">
+        <div class="text-3xl mb-4">📦</div>
+        <h3 class="font-serif text-xl mb-2 text-ink">Логистика</h3>
+        <p class="text-stone-600 text-sm leading-relaxed">Зоны выдачи заказов, склады последней мили: обеспечение безопасного взаимодействия персонала с автономными тележками.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════ AUTHOR ══════════════════════════ -->
+<section id="author" class="py-24 bg-stone-50 border-t border-stone-300">
+  <div class="container mx-auto px-6 max-w-3xl text-center reveal">
+    <div class="text-xs font-bold tracking-widest text-stone-500 uppercase mb-3">Исследователь</div>
+    <h2 class="font-serif text-3xl md:text-4xl mb-10 text-ink">Авторы работы</h2>
+    <div class="flex flex-col md:flex-row gap-8 justify-center items-center">
+      <div class="flex flex-col items-center p-8 bg-white rounded-2xl border border-stone-200 shadow-sm hover:shadow-md transition-all w-full max-w-xs" style="border-top:4px solid #C5A059">
+        <h3 class="font-serif text-2xl text-ink text-center mb-3">Самойленко А. В.</h3>
+        <div class="w-12 h-0.5 mb-4 opacity-60" style="background:#C5A059"></div>
+        <p class="text-xs text-stone-500 font-bold uppercase tracking-widest text-center leading-relaxed">Студент МТУСИ<br>Кафедра систем автоматизации и управления</p>
+      </div>
+      <div class="flex flex-col items-center p-8 bg-white rounded-2xl border border-stone-200 shadow-sm hover:shadow-md transition-all w-full max-w-xs" style="border-top:4px solid #8ca0b8">
+        <h3 class="font-serif text-2xl text-ink text-center mb-3">Научный руководитель</h3>
+        <div class="w-12 h-0.5 mb-4 opacity-40" style="background:#8ca0b8"></div>
+        <p class="text-xs text-stone-500 font-bold uppercase tracking-widest text-center leading-relaxed">МТУСИ<br>Кафедра информационной безопасности</p>
+      </div>
+    </div>
+    <p class="text-stone-500 italic mt-8 font-serif text-sm">Выпускная квалификационная работа (бакалавр) · 2026</p>
+  </div>
+</section>
+
+</main>
+
+<!-- ══════════════════════════ FOOTER ══════════════════════════ -->
+<footer class="bg-stone-900 text-stone-400 py-14">
+  <div class="container mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
+    <div class="text-center md:text-left">
+      <div class="text-white font-serif font-bold text-2xl mb-2">PedestrianVision AI</div>
+      <p class="text-sm">Система мониторинга пешеходных зон на основе YOLOv8m + ByteTrack + Stanford Drone Dataset</p>
+    </div>
+    <div class="flex gap-6 text-sm">
+      <a href="/"            class="hover:text-white transition-colors">↗ Панель оператора</a>
+      <a href="/api/docs"    class="hover:text-white transition-colors">API Docs</a>
+      <a href="/static/research.html" class="text-white/50 cursor-default">Research</a>
+    </div>
+  </div>
+  <div class="text-center mt-10 text-xs text-stone-600">
+    МТУСИ · ВКР 2026 · Stanford Drone Dataset (Robicquet et al., 2016)
+  </div>
+</footer>
+
+<!-- ══════════════════════════ JAVASCRIPT ══════════════════════════ -->
+<script>
+// ── Navbar scroll effect ──────────────────────────────────────────────────────
+const navbar = document.getElementById('navbar');
+window.addEventListener('scroll', () => {
+  if (window.scrollY > 50) {
+    navbar.classList.add('bg-cream/90', 'backdrop-blur-md', 'shadow-sm', 'py-3');
+    navbar.classList.remove('py-5');
+  } else {
+    navbar.classList.remove('bg-cream/90', 'backdrop-blur-md', 'shadow-sm', 'py-3');
+    navbar.classList.add('py-5');
+  }
+});
+
+// ── Mobile menu ───────────────────────────────────────────────────────────────
+const mobMenu   = document.getElementById('mob-menu');
+const icoMenu   = document.getElementById('ico-menu');
+const icoClose  = document.getElementById('ico-close');
+document.getElementById('mob-toggle').addEventListener('click', () => {
+  const open = mobMenu.classList.toggle('hidden');
+  mobMenu.style.display = open ? 'none' : 'flex';
+  icoMenu.classList.toggle('hidden');
+  icoClose.classList.toggle('hidden');
+});
+function closeMob() {
+  mobMenu.style.display = 'none';
+  icoMenu.classList.remove('hidden');
+  icoClose.classList.add('hidden');
+}
+
+// ── Hero Canvas — animated pedestrian dots ────────────────────────────────────
+(function() {
+  const cv = document.getElementById('hero-canvas');
+  const ctx = cv.getContext('2d');
+  let W, H, particles = [];
+
+  const COLORS = { pedestrian:'#23d18b', courier:'#4d77ff', robot:'#a259ff' };
+  const TYPES  = ['pedestrian','pedestrian','pedestrian','courier','robot'];
+
+  function resize() {
+    W = cv.width  = cv.offsetWidth;
+    H = cv.height = cv.offsetHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function spawn() {
+    const type = TYPES[Math.floor(Math.random() * TYPES.length)];
+    const edge = Math.floor(Math.random() * 4);
+    let x, y, vx, vy;
+    const spd = type === 'courier' ? 1.8 : type === 'robot' ? 0.7 : 1.1;
+    if (edge === 0)      { x = Math.random()*W; y = -10; vx = (Math.random()-.5)*.8; vy = spd; }
+    else if (edge === 1) { x = W+10; y = Math.random()*H; vx = -spd; vy = (Math.random()-.5)*.8; }
+    else if (edge === 2) { x = Math.random()*W; y = H+10; vx = (Math.random()-.5)*.8; vy = -spd; }
+    else                 { x = -10; y = Math.random()*H; vx = spd; vy = (Math.random()-.5)*.8; }
+    const trail = [];
+    return { x, y, vx, vy, type, color: COLORS[type], r: type==='courier'?5:type==='robot'?7:4, trail, life:0 };
+  }
+
+  for (let i = 0; i < 28; i++) particles.push(spawn());
+
+  function tick() {
+    ctx.clearRect(0, 0, W, H);
+    // Grid lines
+    ctx.strokeStyle = 'rgba(197,160,89,.06)';
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < W; gx += 80) { ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,H); ctx.stroke(); }
+    for (let gy = 0; gy < H; gy += 80) { ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(W,gy); ctx.stroke(); }
+
+    particles.forEach((p, i) => {
+      p.life++;
+      p.x += p.vx + Math.sin(p.life * .015 + i) * .15;
+      p.y += p.vy + Math.cos(p.life * .012 + i) * .15;
+      p.trail.push([p.x, p.y]);
+      if (p.trail.length > 22) p.trail.shift();
+
+      // Trail
+      if (p.trail.length > 2) {
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0][0], p.trail[0][1]);
+        for (let t = 1; t < p.trail.length; t++) ctx.lineTo(p.trail[t][0], p.trail[t][1]);
+        ctx.strokeStyle = p.color + '40';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      // Dot
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.fillStyle = p.color + 'cc';
+      ctx.fill();
+      // Bbox hint
+      const bw = p.r*5, bh = p.r*7;
+      ctx.strokeStyle = p.color + '55';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(p.x - bw/2, p.y - bh/2, bw, bh);
+
+      if (p.x < -80 || p.x > W+80 || p.y < -80 || p.y > H+80) particles[i] = spawn();
+    });
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+
+// ── Pipeline Diagram ──────────────────────────────────────────────────────────
+const STEPS = [
+  { icon:'📹', label:'Видео', desc:'Видеопоток IP-камеры (RTSP/MP4). Разрешение 1280×720, 25–30 FPS. Поддержка нескольких камер через единый API.' },
+  { icon:'🌙', label:'CLAHE', desc:'Адаптивная контрастная нормализация в пространстве LAB. Автоматически активируется при средней яркости кадра < 85. Восстанавливает 67% потерь mAP при ночной съёмке.' },
+  { icon:'🔍', label:'YOLOv8m', desc:'Детектор объектов: пешеход (pedestrian), курьер/СИМ (courier_sim), робот (robot). Fine-tuned на SDD + CrowdHuman + JAAD. mAP@0.5 = 86.4%, 8.3 мс/кадр на GPU.' },
+  { icon:'🎯', label:'ByteTrack', desc:'Двухуровневая ассоциация треков: высокоуверенные детекции → IoU-сопоставление, низкоуверенные → повторный поиск. MOTA = 77.3%, IDF1 = 80.1% на SDD.' },
+  { icon:'⚡', label:'TTC', desc:'Предсказание времени до столкновения: TTC = dist / ‖v_rel‖·cosθ. Алерт при TTC < 1.2 с или расстоянии < 4 м. Кулдаун 2 с между повторными тревогами.' },
+];
+
+const stepsEl = document.getElementById('pipe-steps');
+const descEl  = document.getElementById('pipe-desc');
+let activeStep = 0;
+
+STEPS.forEach((s, i) => {
+  const arrow = i > 0 ? `<div class="pipe-arrow">›</div>` : '';
+  const div = document.createElement('div');
+  div.innerHTML = `${arrow}<div class="pipe-step" id="ps-${i}" onclick="activateStep(${i})" style="cursor:pointer">
+    <div class="pipe-icon">${s.icon}</div>
+    <div class="text-xs font-bold text-stone-600 uppercase tracking-wide text-center">${s.label}</div>
+  </div>`;
+  stepsEl.appendChild(div);
+});
+
+function activateStep(i) {
+  document.querySelectorAll('.pipe-step').forEach((el, j) => {
+    el.classList.toggle('active', j === i);
+  });
+  descEl.textContent = STEPS[i].desc;
+  activeStep = i;
+}
+
+// Auto-cycle
+setInterval(() => activateStep((activeStep + 1) % STEPS.length), 2800);
+
+// Trigger visibility + first step
+setTimeout(() => {
+  document.querySelectorAll('.pipe-step').forEach((el, i) => {
+    setTimeout(() => el.classList.add('visible'), i * 120);
+  });
+  activateStep(0);
+}, 400);
+
+// ── Architecture animation (dark section) ────────────────────────────────────
+const ARCH_LAYERS = [
+  { label:'Вход: кадр 1280×720',         color:'#4d5568', active:[0,1,2,3] },
+  { label:'CLAHE (ночной режим)',          color:'#6b7280', active:[0,1,2,3] },
+  { label:'YOLOv8m backbone (C2f×4)',     color:'#C5A059', active:[0,1,2,3] },
+  { label:'Detection head × 3 scales',    color:'#C5A059', active:[1,2,3] },
+  { label:'ByteTrack: high-conf IoU',     color:'#23d18b', active:[2,3] },
+  { label:'ByteTrack: low-conf recovery', color:'#4d77ff', active:[3] },
+  { label:'TTC Predictor → Alert',        color:'#ff4d4d', active:[3] },
+];
+
+const archEl = document.getElementById('arch-anim');
+const dotsEl = document.getElementById('arch-dots');
+let archStep = 0;
+
+function renderArch(step) {
+  archEl.innerHTML = ARCH_LAYERS.map((l, i) => {
+    const on = l.active.includes(step);
+    return `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;
+      background:${on ? l.color+'22' : 'rgba(255,255,255,.04)'};
+      border:1px solid ${on ? l.color+'55' : 'rgba(255,255,255,.07)'};
+      transition:all .4s ease">
+      <div style="width:8px;height:8px;border-radius:50%;background:${on ? l.color : '#374151'};flex-shrink:0;transition:background .4s"></div>
+      <span style="font-size:.75rem;font-family:JetBrains Mono,monospace;color:${on ? '#e5e7eb' : '#6b7280'};transition:color .4s">${l.label}</span>
+    </div>`;
+  }).join('');
+  dotsEl.innerHTML = [0,1,2,3].map(s =>
+    `<div style="height:3px;border-radius:2px;background:${s===step?'#C5A059':'#374151'};width:${s===step?'24px':'8px'};transition:all .3s"></div>`
+  ).join('');
+}
+renderArch(0);
+setInterval(() => { archStep = (archStep + 1) % 4; renderArch(archStep); }, 2200);
+
+// ── Tracker metrics chart ─────────────────────────────────────────────────────
+const TRACKERS = [
+  { name:'SORT',      MOTA:.593, IDF1:.531, IDSw:892,  selected:false },
+  { name:'DeepSORT',  MOTA:.612, IDF1:.721, IDSw:341,  selected:false },
+  { name:'ByteTrack', MOTA:.773, IDF1:.801, IDSw:213,  selected:true  },
+  { name:'BoT-SORT',  MOTA:.786, IDF1:.814, IDSw:187,  selected:false },
+];
+
+let currentMetric = 'MOTA';
+
+function setMetric(m) {
+  currentMetric = m;
+  document.querySelectorAll('.metric-btn').forEach(b => {
+    const active = b.textContent.startsWith(m);
+    b.classList.toggle('active', active);
+    b.style.background = active ? '#C5A059' : '';
+    b.style.color       = active ? '#1a1a1a' : '';
+    b.style.borderColor = active ? '#C5A059' : '';
+  });
+  renderChart();
+}
+
+function renderChart() {
+  const chart = document.getElementById('metric-chart');
+  const lower = currentMetric === 'IDSw';
+  const vals  = TRACKERS.map(t => currentMetric === 'IDSw' ? t.IDSw : t[currentMetric]);
+  const maxV  = Math.max(...vals) * 1.25;
+  const fmt   = v => currentMetric === 'IDSw' ? v : (v*100).toFixed(1)+'%';
+
+  // Background grid lines
+  let html = `<div style="position:absolute;inset:0;padding:24px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;opacity:.1">
+    ${[0,1,2,3].map(()=>'<div style="width:100%;height:1px;background:#9ca3af"></div>').join('')}
+  </div>`;
+
+  TRACKERS.forEach(t => {
+    const val    = currentMetric === 'IDSw' ? t.IDSw : t[currentMetric];
+    const pct    = Math.min(100, (val / maxV) * 100);
+    const isSelected = t.selected;
+    html += `<div class="m-bar-wrap" style="z-index:1">
+      <div class="m-bar-track">
+        <div class="m-bar-val" style="color:${isSelected?'#C5A059':'#9ca3af'};top:-28px">${fmt(val)}</div>
+        <div class="m-bar" style="--bar-h:${pct}%;height:0%;background:${isSelected?'#C5A059':'#4b5563'};transition:height .8s cubic-bezier(.22,1,.36,1)"></div>
+      </div>
+      <div style="font-size:.65rem;font-weight:700;color:${isSelected?'#C5A059':'#6b7280'};text-transform:uppercase;letter-spacing:.05em;text-align:center">${t.name}</div>
+    </div>`;
+  });
+
+  chart.innerHTML = html;
+  // Animate bars after paint
+  setTimeout(() => {
+    chart.querySelectorAll('.m-bar').forEach((bar, i) => {
+      const val = currentMetric === 'IDSw' ? TRACKERS[i].IDSw : TRACKERS[i][currentMetric];
+      bar.style.height = Math.min(100, (val / maxV) * 100) + '%';
+    });
+  }, 50);
+}
+
+// Init metric buttons style
+document.querySelector('.metric-btn.active').style.background = '#C5A059';
+document.querySelector('.metric-btn.active').style.color = '#1a1a1a';
+document.querySelector('.metric-btn.active').style.borderColor = '#C5A059';
+renderChart();
+
+// ── SDD Canvas — animated annotation simulation ───────────────────────────────
+(function() {
+  const cv  = document.getElementById('sdd-canvas');
+  const ctx = cv.getContext('2d');
+  let W, H, dots = [];
+  const SDD_COLORS = { pedestrian:'#23d18b', courier:'#4d77ff', robot:'#a259ff' };
+  const SDD_TYPES  = ['pedestrian','pedestrian','pedestrian','courier','robot'];
+
+  function resize() {
+    const rect = cv.parentElement.getBoundingClientRect();
+    W = cv.width  = rect.width  || 400;
+    H = cv.height = rect.height || 400;
+    dots = [];
+    for (let i=0;i<20;i++) dots.push(mkDot());
+  }
+
+  function mkDot() {
+    const type = SDD_TYPES[Math.floor(Math.random()*SDD_TYPES.length)];
+    return { x:Math.random()*W, y:Math.random()*H,
+      vx:(Math.random()-.5)*(type==='courier'?2.5:.9),
+      vy:(Math.random()-.5)*(type==='courier'?2.5:.9),
+      type, color:SDD_COLORS[type], trail:[], life:Math.random()*200 };
+  }
+
+  window.addEventListener('resize', resize);
+  setTimeout(resize, 100);
+
+  function tick() {
+    if (!W) { requestAnimationFrame(tick); return; }
+    ctx.fillStyle = 'rgba(245,244,240,.35)';
+    ctx.fillRect(0,0,W,H);
+
+    // Ground lines
+    ctx.strokeStyle='rgba(197,160,89,.08)'; ctx.lineWidth=1;
+    for(let x=0;x<W;x+=50){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=0;y<H;y+=50){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+
+    dots.forEach((d, i) => {
+      d.life++;
+      d.x += d.vx; d.y += d.vy;
+      if(d.x<0||d.x>W) d.vx*=-1;
+      if(d.y<0||d.y>H) d.vy*=-1;
+      d.trail.push([d.x,d.y]);
+      if(d.trail.length>16) d.trail.shift();
+
+      // Trail
+      if(d.trail.length>1){
+        ctx.beginPath();
+        ctx.moveTo(d.trail[0][0],d.trail[0][1]);
+        d.trail.forEach(pt=>ctx.lineTo(pt[0],pt[1]));
+        ctx.strokeStyle=d.color+'50'; ctx.lineWidth=1.5; ctx.stroke();
+      }
+      // BBox
+      const bw = d.type==='robot'?22:14, bh=d.type==='robot'?20:24;
+      ctx.strokeStyle=d.color+'99'; ctx.lineWidth=1.5;
+      ctx.strokeRect(d.x-bw/2, d.y-bh/2, bw, bh);
+      // ID label
+      ctx.fillStyle=d.color; ctx.font='bold 7px Inter,monospace';
+      ctx.fillText(`#${i+1}`, d.x-bw/2, d.y-bh/2-2);
+      // Dot
+      ctx.beginPath(); ctx.arc(d.x,d.y,3,0,Math.PI*2);
+      ctx.fillStyle=d.color; ctx.fill();
+    });
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+
+// ── Scene grid ────────────────────────────────────────────────────────────────
+const SCENES = [
+  { name:'bookstore',   videos:7,  tracks:2800, emoji:'📚' },
+  { name:'coupa',       videos:4,  tracks:1900, emoji:'🌿' },
+  { name:'deathCircle', videos:5,  tracks:1600, emoji:'⭕' },
+  { name:'gates',       videos:9,  tracks:2200, emoji:'🏛️' },
+  { name:'hyang',       videos:15, tracks:4100, emoji:'🏃' },
+  { name:'little',      videos:4,  tracks:1200, emoji:'🌳' },
+  { name:'nexus',       videos:12, tracks:3400, emoji:'🔀' },
+  { name:'quad',        videos:4,  tracks:1800, emoji:'⬛' },
+];
+const sceneGrid = document.getElementById('scene-grid');
+SCENES.forEach(s => {
+  sceneGrid.innerHTML += `<div class="scene-card p-5 bg-white rounded-xl border border-stone-200 shadow-sm cursor-pointer"
+    onclick="window.location='/#?scene=${s.name}'">
+    <div class="text-2xl mb-3">${s.emoji}</div>
+    <div class="font-serif font-semibold text-ink mb-1">${s.name}</div>
+    <div class="text-xs text-stone-500">${s.videos} видео · ~${s.tracks.toLocaleString('ru')} треков</div>
+    <div class="mt-3 h-1 rounded-full bg-stone-100 overflow-hidden">
+      <div class="h-full rounded-full bg-gold/60" style="width:${Math.round(s.videos/15*100)}%"></div>
+    </div>
+  </div>`;
+});
+
+// ── Reveal on scroll ──────────────────────────────────────────────────────────
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => { if(e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); } });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+</script>
+</body>
+</html>
